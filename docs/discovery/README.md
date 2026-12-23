@@ -1,6 +1,6 @@
 # Application Assistant: architectural discovery pack
 
-Research date: 23 December 2026. Nothing has been built.
+Research date: 23 December 2026. This pack was accepted and then built. For the working app, see the [main README](../../README.md); for differences from this design, see [as-built.md](../as-built.md).
 
 | Deliverable | Where |
 |---|---|

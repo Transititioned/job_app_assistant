@@ -27,6 +27,7 @@ CSS = """
 .jf ol{margin:4px 0 4px 20px;padding:0;list-style:decimal}.jf ul{margin:4px 0 4px 20px;padding:0;list-style:disc}.jf li{margin:3px 0}.jf li.up{font-weight:650}
 .jf .ok{border-left:4px solid #1f7a4d;padding:8px 14px}.jf .stop{border-left:4px solid #b3261e;padding:8px 14px}
 .jf-card{border:1px solid var(--border-color-primary)!important;border-radius:8px!important;padding:12px 14px!important}
+[data-testid="status-tracker"]:has(.error){display:none!important} /* the message already shows as a notice; the overlay would cover the buttons */
 .jf iframe{width:100%;height:72vh;border:1px solid var(--border-color-primary);border-radius:8px;background:#fff}
 """
 
@@ -159,7 +160,7 @@ def build(svc: Service) -> gr.Blocks:
                 said = gr.HTML()
                 heads = ["Prepare", "Role", "Company", "Match %", "Advice", "Status", "Priority", "Closes", "Note", "ID"]
                 table = gr.Dataframe(headers=heads, datatype=["bool", "str", "str", "number", "str", "str", "str", "str", "str", "str"], value=job_rows, interactive=True, wrap=True, type="array",
-                                     static_columns=[1, 2, 3, 4, 5, 7, 8, 9], column_widths=["95px", "200px", "150px", "80px", "100px", "110px", "85px", "95px", "225px", "85px"],
+                                     static_columns=[1, 2, 3, 4, 5, 7, 8, 9], column_widths=["115px", "190px", "150px", "80px", "100px", "110px", "85px", "95px", "225px", "85px"],
                                      label="Your jobs. Tick the ones to prepare. Type High, Medium or Low as a priority.", row_count=(0, "dynamic"), column_count=(len(heads), "fixed"), max_height=460)
                 with gr.Row():
                     prep = gr.Button("Prepare ticked jobs", variant="primary", scale=1, min_width=180)

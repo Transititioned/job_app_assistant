@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "JobFriend helper",
+  "version": "0.1.0",
+  "description": "Puts answers you've approved in JobFriend into employer application forms. You check the form and submit it.",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "scripting", "storage", "sidePanel"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Open JobFriend helper" },
+  "side_panel": { "default_path": "panel.html" },
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; connect-src http://127.0.0.1:*" }
+}

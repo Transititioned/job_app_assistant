@@ -210,7 +210,7 @@ def screening_questions(text: str) -> list[str]:
         return []
     out = []
     for x in m.group(1).split("\n"):
-        x = re.sub(r"^[\s•*\-–\d.)]+", "", x).strip()
+        x = re.sub(r"^\s*(?:[•*\-–]\s*|\d{1,2}[.)]\s+)*", "", x).strip()
         if x.endswith("?") and len(x) < 300:
             out.append(x)
         elif out and x:

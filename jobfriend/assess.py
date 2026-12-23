@@ -13,7 +13,10 @@ from .text import has_term, named_terms, norm, terms, whole_word
 HEAD_REQ = re.compile(r"(about you|requirements?|what (you|we)|you('ll| will)? (bring|have|need)|who you are|skills|experience|qualifications|criteria|essential|desirable|"
                       r"must have|nice to have|ideal candidate|to be successful|capabilit)", re.I)
 HEAD_OTHER = re.compile(r"(about (us|the (role|company|team|opportunity))|benefits|what we offer|why (join|work|us)|culture|perks|how to apply|the role|"
-                        r"(key )?(responsibilities|accountabilities|duties)|what you('ll| will) (do|be doing)|our (values|offer)|your application will|location|salary)", re.I)
+                        r"(key )?(responsibilities|accountabilities|duties)|what you('ll| will) (do|be doing)|our (values|offer)|your application will|employer questions|report this|next steps|apply now|location|salary)", re.I)
+HEAD_WORDS = set("""key essential desirable selection core our your the mandatory minimum skills skill experience requirements requirement qualifications qualification criteria
+capabilities competencies attributes about you who are what youll will bring have need we were looking for to be successful must nice haves ideal candidate and in this role knowledge
+education of with person expertise preferred technical personal professional highly regarded youre ready applicant position""".split())
 DESIRABLE = re.compile(r"\b(desirable|nice to have|preferred|advantageous|highly regarded|a plus|bonus|an advantage|ideally)\b", re.I)
 CUE = re.compile(r"\b(experience|demonstrated|proven|ability to|knowledge of|understanding of|qualification|certifi\w+|degree|skills?|background in|familiarity|track record|expertise)\b", re.I)
 CHECKS = [(r"citizen(ship)?\b", "Asks about citizenship"), (r"\b(NV1|NV2|baseline|security) clearance|clearance", "Asks about a security clearance"),
@@ -29,8 +32,9 @@ def extract_requirements(ad: str) -> list[Requirement]:
     lines = [x.strip() for x in ad.split("\n") if x.strip()]
     for i, line in enumerate(lines):
         bullet = bool(re.match(r"^[•*\-–▪◦‣·]|^\d{1,2}[.)]\s", line))
-        t = re.sub(r"^[•*\-–▪◦‣·\d.)\s]+", "", line).strip()
-        heading = not bullet and len(t) < 90 and not t.endswith(".") and (t.endswith(":") or i + 1 < len(lines) and len(t.split()) <= 9)
+        t = re.sub(r"^(?:[•*\-–▪◦‣·]\s*|\d{1,2}[.)]\s+)+", "", line).strip()
+        heading = not bullet and len(t) < 90 and not t.endswith(".") and (t.endswith(":") or i + 1 < len(lines) and (
+            not set(norm(t).split()) - HEAD_WORDS or len(t.split()) <= 7 and bool(HEAD_OTHER.match(t))))
         if heading and (HEAD_REQ.search(t) or HEAD_OTHER.search(t)) and not re.match(r"(?i)\d|\$", t):
             other = HEAD_OTHER.search(t) and not re.search(r"criteria|requirements|about you|you('ll| will)? (bring|need|have)", t, re.I)
             inside, crit = not other, bool(re.search(r"criteria", t, re.I))
@@ -41,7 +45,7 @@ def extract_requirements(ad: str) -> list[Requirement]:
         if inside and listed and not bullet:                # a paragraph after the list is about how to apply
             inside = crit = False
         listed = listed or inside and bullet
-        if inside and (bullet or crit or CUE.search(t)) or not inside and not bullet and CUE.search(t) and re.search(r"\byou\b|\bcandidate\b", t, re.I) and len(t) < 260:
+        if inside and (bullet or crit or CUE.search(t) or len(t) < 160 and not t.endswith(".")) or not inside and not bullet and CUE.search(t) and re.search(r"\byou\b|\bcandidate\b", t, re.I) and len(t) < 260:
             seen.add(t)
             out.append(Requirement(text=t, kind="desirable" if kind == "desirable" or DESIRABLE.search(t) else "mandatory", is_criterion=crit))
     return out[:24]

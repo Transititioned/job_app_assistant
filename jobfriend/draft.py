@@ -73,7 +73,7 @@ def rule_edits(data: bytes, a: Assessment, evidence: list[EvidenceItem], variant
                     if s >= 0.9:
                         inserts.append((s, e, g))
     seen = set()
-    for s, e, g in sorted(inserts, key=lambda x: -x[0]):
+    for _, e, g in sorted(inserts, key=lambda x: -x[0]):
         if e.evidence_id in seen or len(seen) == 3:
             continue
         seen.add(e.evidence_id)
@@ -115,7 +115,8 @@ def rule_letter(p: JobPosting, a: Assessment, evidence: list[EvidenceItem]) -> l
                 picks.append(e)
     recruiter = not p.employer and RECRUITER.search(p.advertiser)
     title = re.sub(r"\s+", " ", p.title)
-    where = "" if p.advertiser == "Unknown advertiser" else " with your client" if recruiter else f" at {re.sub(r'(,? (Pty|Ltd|Limited|Inc)\.?)+$', '', p.company)}"
+    company = re.sub(r"(,? (Pty|Ltd|Limited|Inc)\.?)+$", "", p.company)
+    where = "" if p.advertiser == "Unknown advertiser" else " with your client" if recruiter else f" at {company}"
     first = [f"I'm applying for the {title} role{where}."]
     lead = next((e for e in picks if e.role and e.employer and e.may_name_client and re.search(r"present|current|now", e.period or "", re.I)), None)
     if lead:
@@ -146,7 +147,12 @@ def rule_criteria(p: JobPosting, a: Assessment, evidence: list[EvidenceItem]) ->
         if not r.is_criterion:
             continue
         parts, used, last = [], [], None
-        for e in (by[i] for i in r.evidence_ids if i in by):
+        items = [by[i] for i in r.evidence_ids if i in by and by[i].kind == "achievement" and _as_i(by[i].claim)]
+        if not items:                                     # only a skills line matched, so look for the closest example of it
+            want = terms(r.text)
+            near = [(len(want & terms(e.claim)) / max(1, len(want)), e) for e in by.values() if e.kind == "achievement" and _as_i(e.claim)]
+            items = [e for s, e in sorted(near, key=lambda x: -x[0]) if s >= 0.25][:2]
+        for e in items:
             c = _as_i(e.claim)
             if not c:
                 continue

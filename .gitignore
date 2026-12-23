@@ -13,3 +13,4 @@ jobfriend-data/
 *.docx
 *.pdf
 .env
+.ruff_cache/

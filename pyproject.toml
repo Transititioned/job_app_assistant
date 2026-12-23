@@ -26,6 +26,10 @@ jobfriend = "jobfriend.__main__:main"
 [tool.setuptools.packages.find]
 include = ["jobfriend*"]
 
+[tool.ruff]
+target-version = "py311"
+line-length = 200
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["browser: needs Chromium (python -m playwright install chromium)", "office: needs LibreOffice"]

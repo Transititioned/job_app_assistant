@@ -31,6 +31,7 @@ def section_of(p: Para) -> str | None:
 
 
 def _split_role(line: str) -> tuple[str | None, str | None]:
+    line = re.sub(r"\((contract|permanent|temporary|casual|full[ -]time|part[ -]time|fixed[ -]term)\)", " ", line, flags=re.I)
     parts = [x.strip(" ,|–—-()\t") for x in re.split(r"\s*[|\t•]\s*|\s+[–—-]\s+|,\s+|\s+at\s+|\s+@\s+", PERIOD.sub(" ", line))]
     parts = [x for x in parts if x and not re.fullmatch(r"(NSW|VIC|QLD|WA|SA|TAS|ACT|NT|Sydney|Melbourne|Brisbane|Perth|Adelaide|Canberra|Australia|Remote)", x, re.I)]
     role = next((x for x in parts if set(words(x)) & TITLE_WORDS), None)
@@ -43,14 +44,14 @@ def parse(data: bytes) -> tuple[list[dict], list[str], str]:
     out, warn, section, job = [], [], "summary", (None, None, None)
     if any(p.textbox and p.text.strip() for p in paras):
         warn.append("Some text sits in text boxes. It is read, but not edited.")
-    prev = None
+    prev = before = None
     for i, p in enumerate(paras):
         t = re.sub(r"^\s*[•▪◦‣·]\s*", "", p.text).strip()
         if not t:
             continue
         s = section_of(p)
         if s:
-            section, job, prev = s, (None, None, None), None
+            section, job, prev, before = s, (None, None, None), None, None
             continue
         if section == "skip" or (len(t) < 200 and re.search(r"[\w.+-]+@[\w-]+\.\w|linkedin\.com/|\b0\d(\s?\d){8}\b|\+61", t)):
             continue
@@ -58,18 +59,18 @@ def parse(data: bytes) -> tuple[list[dict], list[str], str]:
         if m and not p.bullet and len(t) < 170 and section not in ("qualification", "skill"):
             emp, role = _split_role(t)
             nxt = next((q for q in paras[i + 1:i + 3] if q.text.strip()), None)
-            for q in (prev, nxt):                          # employer and title are often on neighbouring lines
+            for q in (prev, before, nxt):                          # employer and title are often on neighbouring lines
                 if (emp and role) or q is None or q.bullet or len(q.text) > 110 or PERIOD.search(q.text) or section_of(q) or q.text.strip().endswith("."):
                     continue
                 e2, r2 = _split_role(q.text)
                 emp, role = emp or e2, role or r2
                 q.text = "" if q is nxt else q.text        # consumed as a heading, not a claim
-            job, prev = (emp, role, f"{m[1]} – {m[2]}"), None
+            job, prev, before = (emp, role, f"{m[1]} – {m[2]}"), None, None
             section = "experience" if section != "achievements" else section
             continue
         kind = {"skill": "skill", "qualification": "qualification", "summary": "summary"}.get(section, "achievement")
         if kind == "achievement" and not p.bullet and (len(t) < 60 and not t.endswith(".")):
-            prev = p
+            before, prev = prev, p
             continue
         if kind == "summary" and len(t) < 60:
             prev = p
@@ -77,7 +78,7 @@ def parse(data: bytes) -> tuple[list[dict], list[str], str]:
         if len(t) >= 4:
             out.append({"kind": kind, "claim": t, "employer": job[0] if kind == "achievement" else None, "role": job[1] if kind == "achievement" else None,
                         "period": job[2] if kind == "achievement" else None})
-        prev = p
+        prev = before = None
     if not any(x["kind"] == "achievement" for x in out):
         warn.append("No achievements were found under a work history heading. Check the headings in this résumé.")
     return out, warn, "\n".join(p.text for p in paras)

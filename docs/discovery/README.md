@@ -8,6 +8,7 @@ Research date: 23 December 2026. Nothing has been built.
 | Capability reuse matrix, repository findings, commercial insights, sources | [evidence.md](evidence.md) |
 | Recommended architecture, contracts, automation feasibility matrix | [architecture.md](architecture.md) |
 | Implementation commissions | [commissions.md](commissions.md) |
+| Commercial supplement, with recommended amendments not yet accepted | [commercial-supplement.md](commercial-supplement.md) |
 
 ## How claims are labelled
 

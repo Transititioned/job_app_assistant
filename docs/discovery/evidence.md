@@ -118,7 +118,7 @@ Vendor claims and reviews only. Nothing here was tested.
 | [Sonara](https://careery.pro/blog/ai-job-search/sonara-ai-review) | Shut down in February 2024, locking users out, then relaunched under BOLD | Keep records local and exportable |
 | [Simplify](https://help.simplify.jobs/articles/2415391) | User picks the résumé, reviews, then submits. Reuses answers when the exact question returns | Closest match to the target interaction |
 | [Jobscan](https://www.jobscan.co/auto-apply) | Every field editable, nothing sent without approval | Make review the default, not a setting |
-| [WorkHunt.ai](https://addons.mozilla.org/firefox/addon/workhunt-ai/) | Claims dedicated SEEK support for reading ads and tailoring résumés | The only product found claiming SEEK support. Worth a manual look |
+| [WorkHunt.ai](https://addons.mozilla.org/firefox/addon/workhunt-ai/) | Claims dedicated SEEK support for reading ads and tailoring résumés | One of several products claiming SEEK support. See [commercial-supplement.md](commercial-supplement.md) |
 
 ### Features the brief missed
 

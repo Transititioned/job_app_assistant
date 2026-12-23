@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+# Personal data never belongs in this public repository.
+JobFriend/
+jobfriend-data/
+*.db
+*.docx
+*.pdf
+.env

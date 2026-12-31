@@ -42,3 +42,11 @@ All tests use fictional people, employers and forms, on Linux with Python 3.13, 
 - A line with a tab or line break can't be edited where the break falls.
 - Forms embedded from another site need to be opened in their own tab.
 - Matching works on words. It can miss evidence worded differently, which is why gaps can be filled by hand.
+
+## Added for FormFriend, 1 January 2027
+
+`quick.py` holds the short path: job, recommendation, unchanged-résumé pack, approval, file. `rules.py` reads JobAlerter's résumé rules from JobAlerter's own files. `api.py` exposes both as paired `/bridge/` routes, and `companion` runs them without the Gradio page.
+
+- The pack contract gained optional fields (`mode`, `salary`, `applicant_name`, `file_format`, `recommended_variant_id`). They stay out of the approval hash when unset, so earlier approvals still hold.
+- The bridge now trusts the first extension that uses the pairing code, and refuses others.
+- `tests/test_rules.py` runs JobAlerter's real script in Node when a `job_alerter` folder is beside this one, and compares every answer.

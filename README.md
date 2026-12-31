@@ -42,6 +42,20 @@ If something isn't working, run `run.cmd doctor`. It lists what is missing.
 
 Approved files are also saved in `JobFriend/ready/`, one folder per job.
 
+## With FormFriend
+
+FormFriend can be the only screen you use. JobFriend then runs behind it and has no page of its own.
+
+```
+companion.cmd                              start it, and show the pairing code
+companion.cmd use-rules C:\Projects\job_alerter    read JobAlerter's résumé rules from another folder
+companion.cmd pair                         make a new code and forget the paired extension
+```
+
+On Mac or Linux, use `./companion.sh`. If `job_alerter` sits beside this folder, its rules are found without `use-rules`. This path sends your chosen résumé unchanged and never calls an AI service.
+
+JobFriend trusts one browser extension at a time. Pairing FormFriend replaces the browser helper below, and the other way round.
+
 ## Browser helper
 
 Works in Chrome and Edge.

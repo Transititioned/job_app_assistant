@@ -434,6 +434,8 @@ class Service:
     def build(self, app_id: str) -> list[tuple[str, str, bytes]]:
         """(role, filename without type, docx bytes) for each document in the pack."""
         pack, p, pr = self.pack(app_id), self.store.need(app_id, JobPosting), self.store.profile
+        if pack.applicant_name:
+            pr = pr.model_copy(update={"full_name": pack.applicant_name})
         pat = self.store.settings.filename_pattern
         out, src = [], None
         if pack.variant_id:
@@ -478,7 +480,8 @@ class Service:
     # ---- 06 approve
     @staticmethod
     def digest(pack: ApplicationPack) -> str:
-        return sha(json.dumps(pack.model_dump(mode="json", exclude={"produced_at", "guard_findings"}), sort_keys=True, ensure_ascii=False))
+        new = {k for k in ("mode", "salary", "applicant_name", "file_format", "recommended_variant_id") if getattr(pack, k) is None}
+        return sha(json.dumps(pack.model_dump(mode="json", exclude={"produced_at", "guard_findings"} | new), sort_keys=True, ensure_ascii=False))
 
     def blockers(self, app_id: str) -> list[str]:
         pack = self.pack(app_id)
@@ -486,7 +489,7 @@ class Service:
         n = sum(e.decision == "pending" for e in pack.edits)
         if n:
             out.append(f"Accept or reject {n} résumé change{'s' if n > 1 else ''}.")
-        if not self.store.profile.full_name:
+        if not (pack.applicant_name or self.store.profile.full_name):
             out.append("Add your name under My material.")
         return out
 
@@ -504,16 +507,18 @@ class Service:
             p, docs, files = self.store.need(app_id, JobPosting), [], []
             label = self.store.resume(pack.variant_id).internal_label if pack.variant_id else ""
             for role, name, data in self.build(app_id):
-                pdf = self._pdf(data)
+                pdf = self._pdf(data) if pack.file_format != "docx" else None
+                if pack.file_format == "pdf" and not pdf:
+                    raise UserError("A PDF needs Microsoft Word or LibreOffice on this computer. Choose the Word file instead.")
                 pages = page_count(pdf) if pdf else None
-                for ext, b in (("pdf", pdf), ("docx", data)):
+                for ext, b in (("pdf", pdf), ("docx", data if pack.file_format != "pdf" else None)):
                     if b:
                         n = re.sub(r"docx$", ext, name)
                         docs.append(DocumentRef(role=role, employer_filename=n, sha256=self.store.put_blob(b), pages=pages, internal_label=label if role == "resume" else ""))
                         files.append((n, b))
             pack.documents, pack.state = docs, "frozen"
             self.store.put(app_id, pack)
-            self.store.put(app_id, Approval(application_id=app_id, pack_sha256=self.digest(pack), approved_by=self.store.profile.full_name))
+            self.store.put(app_id, Approval(application_id=app_id, pack_sha256=self.digest(pack), approved_by=pack.applicant_name or self.store.profile.full_name))
             folder = self.ready_folder(app_id)
             shutil.rmtree(folder, ignore_errors=True)
             for n, b in files:
@@ -595,7 +600,7 @@ class Service:
         if not self.approved(app_id):
             raise UserError("Approve this application first.")
         docs = [d for d in self.pack(app_id).documents if d.role == role]
-        want = self.store.settings.attach
+        want = self.pack(app_id).file_format or self.store.settings.attach
         d = next((d for d in docs if d.employer_filename.endswith(want)), docs[0] if docs else None)
         if not d:
             raise UserError("This application has no such file.")

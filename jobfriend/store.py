@@ -98,8 +98,17 @@ class Store:
         return p.read_text("utf-8").strip()
 
     def reset_token(self) -> str:
-        (self.home / "library/pairing.txt").unlink(missing_ok=True)
+        """A new code also forgets the paired extension, so the next one to use the code becomes the trusted one."""
+        for f in ("pairing.txt", "extension.txt"):
+            (self.home / "library" / f).unlink(missing_ok=True)
         return self.token
+
+    def trusts(self, origin: str) -> bool:
+        """The first extension that shows the right code is trusted. Any other is refused, even with the code."""
+        p = self.home / "library/extension.txt"
+        if not p.exists():
+            write_atomic(p, origin)
+        return p.read_text("utf-8").strip() == origin
 
     # ---- library
     def _all(self, sub: str, cls: type[M]) -> list[M]:

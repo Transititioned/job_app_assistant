@@ -17,7 +17,7 @@ def _utf8() -> None:
             s.reconfigure(encoding="utf-8", errors="replace")
 
 
-def _serve(svc, port: int, open_browser: bool) -> None:
+def _serve(svc, port: int, open_browser: bool, headless: bool = False) -> None:
     os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")
     os.environ.setdefault("GRADIO_TEMP_DIR", str(svc.store.home / "tmp"))       # uploads stay in your own folder
     import socket
@@ -30,9 +30,13 @@ def _serve(svc, port: int, open_browser: bool) -> None:
             sys.exit(f"Port {port} is in use. JobFriend may already be open at http://127.0.0.1:{port}. Otherwise choose another with --port.")
     url = f"http://127.0.0.1:{port}"
     print(f"JobFriend is running at {url}\nYour files: {svc.store.home}\nPress Ctrl+C to stop.")
+    if headless:
+        from . import quick
+        r = quick.status(svc)["rules"]
+        print(f"Résumé rules: {r['source'] if r['ok'] else r['error']}\nPairing code for FormFriend: {svc.store.token}")
     if open_browser:
         threading.Timer(1.5, webbrowser.open, [url]).start()
-    uvicorn.run(create_app(svc), host="127.0.0.1", port=port, log_level="warning")
+    uvicorn.run(create_app(svc, ui=not headless), host="127.0.0.1", port=port, log_level="warning")
 
 
 def seed_demo(svc, prepare: bool = False) -> None:
@@ -82,6 +86,11 @@ def main(argv: list[str] | None = None) -> int:
         s.add_argument("--no-browser", action="store_true")
         if n == "demo":
             s.add_argument("--reset", action="store_true", help="start the demo data again")
+    s = sub.add_parser("companion", help="run in the background for FormFriend, with no page of its own")
+    s.add_argument("--port", type=int, default=7865)
+    sub.add_parser("pair", help="make a new pairing code and forget the paired extension")
+    s = sub.add_parser("use-rules", help="read the résumé rules from your job_alerter folder")
+    s.add_argument("folder")
     sub.add_parser("doctor", help="check the set-up")
     sub.add_parser("list", help="list applications")
     s = sub.add_parser("import-resume", help="add Word résumés")
@@ -115,6 +124,17 @@ def main(argv: list[str] | None = None) -> int:
         svc = Service(Store(o.home))
         if cmd == "serve":
             _serve(svc, getattr(o, "port", 7865), not getattr(o, "no_browser", False))
+        elif cmd == "companion":
+            _serve(svc, o.port, False, headless=True)
+        elif cmd == "pair":
+            print(f"New pairing code for FormFriend: {svc.store.reset_token()}")
+        elif cmd == "use-rules":
+            from . import quick, rules
+            r = rules.connect(svc.store, o.folder)
+            print(f"Using {len(r.rules)} résumé rules from {r.source}")
+            for n in r.resume_names:
+                v = quick.resolve(svc, n)
+                print(f"  {n}: {svc.store.resume(v).original_name if v else 'not in the catalogue yet. Add it, or choose a match, in FormFriend'}")
         elif cmd == "doctor":
             return doctor(svc)
         elif cmd == "import-resume":

@@ -33,7 +33,7 @@ def find(store: Store, p: JobPosting, ignore: str | None = None) -> list[Duplica
         applied = {"confirmed": "You applied", "unconfirmed": "You may have applied"}.get(row["outcome"], "Already on your list")
         what = f"{applied}: {q.title}, {q.company}."
         urls = {clean_url(u) for u in (p.source_url, p.apply_url) if u} & {clean_url(u) for u in (q.source_url, q.apply_url) if u}
-        ids = set(p.external_ids.items()) & set(q.external_ids.items()) if p.platform == q.platform else set()
+        ids = {x for x in p.external_ids.items() if x[0] != "alert_resume"} & set(q.external_ids.items()) if p.platform == q.platform else set()
         if urls or ids or p.description_sha256 == q.description_sha256:
             out.append(Duplicate(1, row["id"], f"Same ad. {what}"))
         elif same_company(p.company, q.company) and titles_similar(p.title, q.title):

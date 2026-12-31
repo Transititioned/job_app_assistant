@@ -3,16 +3,15 @@ from __future__ import annotations
 
 import hmac
 import re
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote, urlsplit
 
-import gradio as gr
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import intake, sheet
-from .contracts import ApplicationPack, JobPosting
+from . import intake, quick, sheet
+from .contracts import ApplicationPack, JobPosting, Salary
 from .service import Service
 from .store import UserError
 
@@ -80,6 +79,47 @@ class Empty(BaseModel):
     pass
 
 
+class App(BaseModel):
+    application_id: str = Field(max_length=100)
+
+
+class NewJob(BaseModel):
+    title: str = Field("", max_length=300)
+    company: str = Field("", max_length=300)
+    description: str = Field("", max_length=100_000)
+    url: str | None = Field(None, max_length=4000)
+    salary_text: str | None = Field(None, max_length=300)
+    location: str | None = Field(None, max_length=200)
+    external_id: str | None = Field(None, max_length=200)
+
+
+class Recommend(App):
+    feed: Literal["AI", "PM", "GRC"] | None = None
+    alert_resume: str | None = Field(None, max_length=300)
+
+
+class MapResume(BaseModel):
+    resume_name: str = Field(max_length=300)
+    variant_id: str = Field(max_length=100)
+
+
+class AddResume(BaseModel):
+    name: str = Field(max_length=260)
+    data_b64: str = Field(max_length=20_000_000)
+
+
+class Prepare(App):
+    variant_id: str = Field(max_length=100)
+    salary: Salary | None = None
+    applicant_name: str = Field("", max_length=200)
+    file_format: Literal["docx", "pdf"] = "docx"
+    duplicate_reason: str = Field("", max_length=500)
+
+
+class Approve(App):
+    pack_sha256: str = Field(pattern="^[0-9a-f]{64}$")
+
+
 def create_app(svc: Service, ui: bool = True) -> FastAPI:
     app = FastAPI(title="JobFriend", docs_url=None, redoc_url=None, openapi_url=None)
     store = svc.store
@@ -88,9 +128,11 @@ def create_app(svc: Service, ui: bool = True) -> FastAPI:
     async def _user(_, e: UserError):
         return JSONResponse({"detail": str(e)}, 400)
 
-    def paired(authorization: str = Header("")) -> None:
+    def paired(authorization: str = Header(""), origin: str = Header("")) -> None:
         if not hmac.compare_digest(authorization.encode(), f"Bearer {store.token}".encode()):
-            raise HTTPException(401, "Wrong pairing code. Copy it again from JobFriend, under My material.")
+            raise HTTPException(401, "Wrong pairing code. Copy it again from JobFriend, under My material, or run: companion.cmd pair")
+        if not store.trusts(origin):
+            raise HTTPException(403, "Another extension is already paired. To switch to this one, run: companion.cmd pair")
 
     def mine(app_id: str) -> None:
         if app_id != svc.active:
@@ -147,7 +189,8 @@ def create_app(svc: Service, ui: bool = True) -> FastAPI:
             if d.role not in files or d.employer_filename.endswith(want):
                 files[d.role] = d.employer_filename
         return {"active": True, "application_id": i, "title": p.title, "company": p.company, "apply_url": p.apply_url, "items": items,
-                "files": [{"role": r, "name": n} for r, n in files.items()], "warning": svc.retry_check(i)}
+                "files": [{"role": r, "name": n} for r, n in files.items()], "warning": svc.retry_check(i), "mode": pack.mode, "salary": pack.salary.model_dump() if pack.salary else None, "pack_sha256": svc.digest(pack),
+                "documents": quick.files(pack)}
 
     @app.post("/bridge/pack", dependencies=[Depends(paired)])
     def bridge_pack(_: Empty):
@@ -163,7 +206,9 @@ def create_app(svc: Service, ui: bool = True) -> FastAPI:
     def bridge_file(f: FileAsk):
         mine(f.application_id)
         d, data = svc.file(f.application_id, f.role)
-        return _file(data, d.employer_filename, "attachment")
+        r = _file(data, d.employer_filename, "attachment")
+        r.headers["X-JobFriend-SHA256"] = d.sha256
+        return r
 
     @app.post("/bridge/inserted", dependencies=[Depends(paired)])
     def bridge_inserted(x: Inserted):
@@ -177,9 +222,52 @@ def create_app(svc: Service, ui: bool = True) -> FastAPI:
             raise UserError("SEEK and LinkedIn don't allow automated access. Copy the ad and paste it into JobFriend.")
         if not c.url.startswith(("http://", "https://")):
             raise UserError("That is not a web page.")
-        return {"message": svc.add(intake.from_html(c.html, c.url))[1]}
+        i, message = svc.add(intake.from_html(c.html, c.url))
+        return {"message": message, "application_id": i, "job": quick.job_json(svc, i)}
+
+    # ---- FormFriend's short path. Each route only checks the request and calls quick.py
+    @app.post("/bridge/status", dependencies=[Depends(paired)])
+    def bridge_status(_: Empty):
+        return quick.status(svc)
+
+    @app.post("/bridge/job", dependencies=[Depends(paired)])
+    def bridge_job(j: NewJob):
+        i, message = quick.add_job(svc, **j.model_dump())
+        return {"message": message, "application_id": i, "job": quick.job_json(svc, i)}
+
+    @app.post("/bridge/job-info", dependencies=[Depends(paired)])
+    def bridge_job_info(a: App):
+        return quick.job_info(svc, a.application_id)
+
+    @app.post("/bridge/recommend", dependencies=[Depends(paired)])
+    def bridge_recommend(r: Recommend):
+        return quick.recommend(svc, r.application_id, r.feed, r.alert_resume)
+
+    @app.post("/bridge/map-resume", dependencies=[Depends(paired)])
+    def bridge_map(m: MapResume):
+        quick.set_mapping(svc, m.resume_name, m.variant_id)
+        return quick.status(svc)
+
+    @app.post("/bridge/add-resume", dependencies=[Depends(paired)])
+    def bridge_add_resume(r: AddResume):
+        return quick.add_resume(svc, r.name, r.data_b64)
+
+    @app.post("/bridge/prepare", dependencies=[Depends(paired)])
+    def bridge_prepare(r: Prepare):
+        return quick.prepare(svc, r.application_id, r.variant_id, r.salary, r.applicant_name, r.file_format, r.duplicate_reason)
+
+    @app.post("/bridge/approve", dependencies=[Depends(paired)])
+    def bridge_approve(r: Approve):
+        return quick.approve(svc, r.application_id, r.pack_sha256)
+
+    if not ui:
+        @app.get("/", response_class=HTMLResponse)
+        def running():
+            return "<!doctype html><title>JobFriend</title><p>JobFriend is running. Open FormFriend in your browser's side panel.</p>"
 
     if ui:
+        import gradio as gr
+
         from .ui import CSS, build, theme
         app = gr.mount_gradio_app(app, build(svc), path="/", css=CSS, theme=theme(), footer_links=[], show_error=True, ssr_mode=False)
     app.add_middleware(LocalOnly)

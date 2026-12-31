@@ -188,6 +188,14 @@ class AIUse(BaseModel):
     evidence_ids: list[str] = Field(default_factory=list)
 
 
+class Salary(BaseModel):
+    """What you will put on this one form. It is kept apart from the ad's own salary text."""
+    amount: float = Field(gt=0)
+    currency: str = "AUD"
+    period: Literal["annual", "daily", "hourly"] = "annual"
+    basis: Literal["unstated", "excluding_super", "including_super"] = "unstated"
+
+
 class ApplicationPack(Contract):
     SCHEMA = "jobfriend.application_pack"
     application_id: str
@@ -203,6 +211,12 @@ class ApplicationPack(Contract):
     guard_findings: list[Finding] = Field(default_factory=list)
     ai_use: list[AIUse] = Field(default_factory=list)
     state: Literal["draft", "frozen"] = "draft"
+    # Set by the FormFriend path only. Unset ones stay out of the approval hash, so older approvals still hold.
+    mode: Literal["as_is"] | None = None
+    salary: Salary | None = None
+    applicant_name: str | None = None
+    file_format: Literal["docx", "pdf"] | None = None
+    recommended_variant_id: str | None = None
 
 
 class Approval(Contract):

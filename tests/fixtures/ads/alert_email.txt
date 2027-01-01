@@ -1,0 +1,31 @@
+🚨 3 New AI/Data Job Matches
+Inbox
+me@example.com
+to me
+Job Alert Report Generated:
+
+New Matches: 3
+View Full Report: https://docs.example.com/spreadsheets/1
+
+Job 1
+Title: AI Program Lead
+Company: Example Mutual
+Suggested résumé: Morgan Tester - AI
+Priority: 1 (score 80)
+Apply: https://www.seek.com.au/job/123
+
+Job 2
+Title: SAP Project Manager
+Company: Not supplied
+Suggested résumé: Morgan Tester - ERP
+Priority: 1 (score 80)
+Apply: No link in feed
+
+Job 3
+Title: Internal Auditor
+Company: Wattle Bank
+Suggested résumé: Morgan Tester - ERP
+Priority: 1 (score 95)
+Apply: https://www.seek.com.au/job/125
+
+This is an automated 30-minute sync.

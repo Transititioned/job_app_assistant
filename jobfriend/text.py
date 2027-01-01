@@ -110,8 +110,11 @@ def company_key(name: str) -> str:
     return "".join(t)
 
 
+UNKNOWN_COMPANY = "Unknown advertiser"
+
+
 def same_company(a: str | None, b: str | None) -> bool:
-    return bool(a and b) and company_key(a) == company_key(b) != ""
+    return bool(a and b) and UNKNOWN_COMPANY not in (a, b) and company_key(a) == company_key(b) != ""
 
 
 def title_terms(t: str) -> set[str]:

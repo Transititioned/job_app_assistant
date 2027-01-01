@@ -93,6 +93,23 @@ class NewJob(BaseModel):
     external_id: str | None = Field(None, max_length=200)
 
 
+class Fields(BaseModel):
+    title: str | None = Field(None, max_length=200)
+    company: str | None = Field(None, max_length=160)
+    location: str | None = Field(None, max_length=200)
+    salary_text: str | None = Field(None, max_length=200)
+    work_type: str | None = Field(None, max_length=80)
+    description: str | None = Field(None, max_length=100_000)
+
+
+class Analyse(BaseModel):
+    text: str = Field(max_length=200_000)
+    url: str | None = Field(None, max_length=4000)
+    pick: int | None = Field(None, ge=0, le=500)
+    given: Fields | None = None
+    application_id: str | None = Field(None, max_length=100)
+
+
 class Recommend(App):
     feed: Literal["AI", "PM", "GRC"] | None = None
     alert_resume: str | None = Field(None, max_length=300)
@@ -234,6 +251,10 @@ def create_app(svc: Service, ui: bool = True) -> FastAPI:
     def bridge_job(j: NewJob):
         i, message = quick.add_job(svc, **j.model_dump())
         return {"message": message, "application_id": i, "job": quick.job_json(svc, i)}
+
+    @app.post("/bridge/analyse", dependencies=[Depends(paired)])
+    def bridge_analyse(a: Analyse):
+        return quick.analyse(svc, a.text, a.url, a.pick, a.given.model_dump(exclude_none=True) if a.given else None, a.application_id)
 
     @app.post("/bridge/job-info", dependencies=[Depends(paired)])
     def bridge_job_info(a: App):

@@ -47,6 +47,7 @@ All tests use fictional people, employers and forms, on Linux with Python 3.13, 
 
 `quick.py` holds the short path: job, recommendation, unchanged-résumé pack, approval, file. `rules.py` reads JobAlerter's résumé rules from JobAlerter's own files. `api.py` exposes both as paired `/bridge/` routes, and `companion` runs them without the Gradio page.
 
+- `POST /bridge/analyse` takes a whole pasted ad or JobAlerter email and returns the job details, what wasn't recognised, and the recommended résumé. `intake.parse_ad` does the reading, with no AI calls.
 - The pack contract gained optional fields (`mode`, `salary`, `applicant_name`, `file_format`, `recommended_variant_id`). They stay out of the approval hash when unset, so earlier approvals still hold.
 - The bridge now trusts the first extension that uses the pairing code, and refuses others.
 - `tests/test_rules.py` runs JobAlerter's real script in Node when a `job_alerter` folder is beside this one, and compares every answer.

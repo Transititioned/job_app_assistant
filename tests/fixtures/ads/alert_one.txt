@@ -1,0 +1,6 @@
+Job 3
+Title: GRC Framework Lead
+Company: Example Mutual
+Suggested résumé: Morgan Tester - ERP
+Priority: 1 (score 85)
+Apply: https://www.seek.com.au/job/555

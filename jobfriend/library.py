@@ -40,7 +40,11 @@ def _split_role(line: str) -> tuple[str | None, str | None]:
 
 def parse(data: bytes) -> tuple[list[dict], list[str], str]:
     """Claims in a résumé, with the section, employer, role and period each one sits under."""
-    paras = paragraphs(open_doc(data))
+    return parse_paras(paragraphs(open_doc(data)))
+
+
+def parse_paras(paras: list[Para]) -> tuple[list[dict], list[str], str]:
+    full = "\n".join(p.text for p in paras)               # taken first: reading a job's heading blanks it below
     out, warn, section, job = [], [], "summary", (None, None, None)
     if any(p.textbox and p.text.strip() for p in paras):
         warn.append("Some text sits in text boxes. It is read, but not edited.")
@@ -81,7 +85,7 @@ def parse(data: bytes) -> tuple[list[dict], list[str], str]:
         prev = before = None
     if not any(x["kind"] == "achievement" for x in out):
         warn.append("No achievements were found under a work history heading. Check the headings in this résumé.")
-    return out, warn, "\n".join(p.text for p in paras)
+    return out, warn, full
 
 
 def import_resume(store: Store, name: str, data: bytes, label: str = "", use_for: list[str] | None = None) -> ResumeVariant:

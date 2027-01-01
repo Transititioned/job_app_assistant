@@ -48,6 +48,23 @@ All tests use fictional people, employers and forms, on Linux with Python 3.13, 
 `quick.py` holds the short path: job, recommendation, unchanged-résumé pack, approval, file. `rules.py` reads JobAlerter's résumé rules from JobAlerter's own files. `api.py` exposes both as paired `/bridge/` routes, and `companion` runs them without the Gradio page.
 
 - `POST /bridge/analyse` takes a whole pasted ad or JobAlerter email and returns the job details, what wasn't recognised, and the recommended résumé. `intake.parse_ad` does the reading, with no AI calls.
+- `resume_index.py` indexes your résumé folders, for recommendations, search and comparison. See [Résumé library](#résumé-library).
 - The pack contract gained optional fields (`mode`, `salary`, `applicant_name`, `file_format`, `recommended_variant_id`). They stay out of the approval hash when unset, so earlier approvals still hold.
 - The bridge now trusts the first extension that uses the pairing code, and refuses others.
 - `tests/test_rules.py` runs JobAlerter's real script in Node when a `job_alerter` folder is beside this one, and compares every answer.
+
+## Résumé library
+
+JobFriend reads the folders you add in FormFriend and keeps an index of them in `library/index.db`, inside your JobFriend folder. Folder paths are stored there too. Neither can end up in this repository: JobFriend refuses to run with its folder inside it. No AI is used.
+
+- **Folders.** Each has its own index entries, state and errors, in one database. One folder failing or being removed doesn't touch the others. What a document says is stored once per SHA-256, however many copies there are.
+- **Refresh.** Runs in the background when FormFriend connects, or when asked. Files with the same size and date aren't opened. Renames and moves are recognised by hash. A résumé edited in its folder is used in its new version next time; approved files don't change.
+- **Reading.** `.docx` and `.pdf`, through `library.parse_paras`. Older formats are reported. Cover letters and other documents are told apart by structure, then file name, and you can overrule either.
+- **Roles.** JobAlerter's rule families, applied to the file name, headline and two latest job titles, plus four general families in `MORE_ROLES`.
+- **OneDrive.** Files that are only online aren't downloaded unless you ask. A folder that's missing, or suddenly empty, keeps its index until it's back or you press Refresh now.
+- **Using one.** A résumé is copied into the catalogue, unchanged, the first time it's used (`quick.take`). Two different files with the recommended name are offered as a choice, never guessed between.
+- **Comparison.** `assess.py`'s requirement matching, run over the whole index. It never changes the recommendation.
+- **Base résumés** are marked in the index for Shotgun mode, which isn't built. `ResumeIndex.docs(base=True)` returns them.
+- **Choosing a file.** A browser won't let an extension choose where its file window opens, so `choose.py` opens the computer's own.
+
+`VERSION` in `resume_index.py` must go up when reading or classifying changes. Every file is then read again.

@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from . import intake, quick, sheet
+from . import choose, intake, quick, sheet
 from .contracts import ApplicationPack, JobPosting, Salary
 from .service import Service
 from .store import UserError
@@ -123,6 +123,39 @@ class MapResume(BaseModel):
 class AddResume(BaseModel):
     name: str = Field(max_length=260)
     data_b64: str = Field(max_length=20_000_000)
+
+
+class Folders(BaseModel):
+    add: list[str] = Field(default_factory=list, max_length=50)
+    remove: str | None = Field(None, max_length=20)
+    browse_root: str | None = Field(None, max_length=1000)
+
+
+class Refresh(BaseModel):
+    download: bool = False                                # read files that are only in OneDrive, which downloads them
+    manual: bool = False                                  # you pressed the button, so an empty folder is taken at its word
+
+
+class Search(BaseModel):
+    query: str = Field("", max_length=300)
+    folder: str | None = Field(None, max_length=20)
+    role: str | None = Field(None, max_length=60)
+    base: bool = False
+    limit: int = Field(50, ge=1, le=500)
+
+
+class Mark(BaseModel):
+    id: str = Field(max_length=40)
+    base: bool | None = None
+    include: bool | None = None
+
+
+class Named(BaseModel):
+    name: str = Field(max_length=300)
+
+
+class Chosen(BaseModel):
+    id: str = Field(max_length=100)
 
 
 class Prepare(App):
@@ -272,6 +305,62 @@ def create_app(svc: Service, ui: bool = True) -> FastAPI:
     @app.post("/bridge/add-resume", dependencies=[Depends(paired)])
     def bridge_add_resume(r: AddResume):
         return quick.add_resume(svc, r.name, r.data_b64)
+
+    # ---- the résumé library. Paths come from you, through the paired extension, and only folders you add are read
+    @app.post("/bridge/library", dependencies=[Depends(paired)])
+    def bridge_library(_: Empty):
+        return svc.library.state()
+
+    @app.post("/bridge/library-refresh", dependencies=[Depends(paired)])
+    def bridge_library_refresh(r: Refresh):
+        return {"started": svc.library.start(r.download, r.manual), "library": svc.library.state()}
+
+    @app.post("/bridge/library-folders", dependencies=[Depends(paired)])
+    def bridge_library_folders(f: Folders):
+        for p in f.add:
+            svc.library.add_folder(p)
+        if f.remove:
+            svc.library.remove_folder(f.remove)
+        if f.browse_root is not None:
+            svc.library.set_browse_root(f.browse_root)
+        if f.add:
+            svc.library.start()
+        return svc.library.state()
+
+    @app.post("/bridge/library-search", dependencies=[Depends(paired)])
+    def bridge_library_search(s: Search):
+        return svc.library.search(**s.model_dump())
+
+    @app.post("/bridge/library-text", dependencies=[Depends(paired)])
+    def bridge_library_text(c: Chosen):
+        return svc.library.text(c.id)
+
+    @app.post("/bridge/library-mark", dependencies=[Depends(paired)])
+    def bridge_library_mark(m: Mark):
+        svc.library.mark(m.id, m.base, m.include)
+        return svc.library.state()
+
+    @app.post("/bridge/library-forget-base", dependencies=[Depends(paired)])
+    def bridge_library_forget(n: Named):
+        svc.library.forget_base(n.name)
+        return svc.library.state()
+
+    @app.post("/bridge/library-compare", dependencies=[Depends(paired)])
+    def bridge_library_compare(a: App):
+        return quick.compare(svc, a.application_id)
+
+    @app.post("/bridge/resume-option", dependencies=[Depends(paired)])
+    def bridge_resume_option(c: Chosen):
+        return quick.entry(svc, c.id)
+
+    @app.post("/bridge/choose-file", dependencies=[Depends(paired)])
+    def bridge_choose_file(_: Empty):
+        path = choose.choose("file", svc.library.browse_root())
+        return {"resume": quick.take_file(svc, path) if path else None}
+
+    @app.post("/bridge/choose-folder", dependencies=[Depends(paired)])
+    def bridge_choose_folder(_: Empty):
+        return {"path": choose.choose("folder", svc.library.browse_root())}
 
     @app.post("/bridge/prepare", dependencies=[Depends(paired)])
     def bridge_prepare(r: Prepare):

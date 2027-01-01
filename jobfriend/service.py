@@ -18,6 +18,7 @@ from .contracts import (ApplicationHandoff, ApplicationPack, Approval, Assessmen
                         ResumeVariant, SubmissionRecord, now)
 from .docx_edit import apply_edits, letter_docx, open_doc, page_count, paragraphs, to_pdf
 from .llm import get_provider
+from .resume_index import ResumeIndex
 from .store import Store, UserError, write_atomic
 from .text import norm, safe_filename, sha, slug, terms
 
@@ -28,6 +29,7 @@ class Service:
     def __init__(self, store: Store, provider=get_provider, pdf=to_pdf, allow_local_fetch: bool = False):
         self.store, self._provider, self._pdf, self._local = store, provider, pdf, allow_local_fetch
         self._lock = threading.RLock()
+        self.library = ResumeIndex(store)
 
     # ---- 01 intake
     def add(self, p: JobPosting) -> tuple[str, str]:

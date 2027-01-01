@@ -5,6 +5,7 @@ import base64
 import binascii
 import json
 import re
+from pathlib import Path
 
 from rapidfuzz import fuzz
 
@@ -37,12 +38,74 @@ def resolve(svc: Service, name: str) -> str | None:
     have = {r.variant_id: r for r in svc.store.resumes()}
     vid = mapping(svc).get(name)
     if vid in have:
-        return vid
+        return current(svc, vid)
     for key in (_file_key, _loose_key):
         same = [r.variant_id for r in have.values() if key(r.original_name) == key(name)]
         if same:
-            return same[0] if len(same) == 1 else None
+            return current(svc, same[0]) if len(same) == 1 else None
+        same = [d for d in svc.library.docs() if d["format"] == "docx" and any(key(Path(p["path"]).name) == key(name) for p in d["places"])]
+        if same:                                          # two different files with one name is a question for you
+            return next((r.variant_id for r in have.values() if r.sha256 == same[0]["sha256"]), same[0]["id"]) if len(same) == 1 else None
     return None
+
+
+def current(svc: Service, vid: str) -> str:
+    """A catalogue résumé, or the newer version of it if you've edited the file in its folder since."""
+    h = svc.library.newest(svc.store.resume(vid).sha256)
+    return f"lib-{h[:20]}" if h else vid
+
+
+def take(svc: Service, rid: str) -> str:
+    """The catalogue ID to use for a choice. A résumé from your folders is copied in, unchanged, the first time it's used."""
+    with svc._lock:
+        if not rid.startswith("lib-"):
+            svc.store.resume(rid)
+            rid = current(svc, rid)
+            if not rid.startswith("lib-"):
+                return rid
+        d = svc.library.doc(rid)
+        have = svc.store.resumes()
+        same = next((r.variant_id for r in have if r.sha256 == d["sha256"]), None)
+        if same:
+            return same
+        if d["format"] != "docx":
+            raise UserError(f"{d['file']} is a PDF. It can be searched and compared, but choose the Word version to send.")
+        data = svc.library.bytes_of(d)
+        earlier = next((r for r in have if svc.library.newest(r.sha256) == d["sha256"]), None)
+        return _adopt(svc, d["file"], data, d["places"][0]["folder"], earlier.internal_label if earlier else "")
+
+
+def _adopt(svc: Service, name: str, data: bytes, folder: str, label: str = "") -> str:
+    """Add to the catalogue without pushing out a different résumé that happens to have the same file name."""
+    have = {r.internal_label: r for r in svc.store.resumes()}
+    label = label or re.sub(r"(?i)\.docx$", "", name)
+    if label in have and not svc.library.newest(have[label].sha256):
+        label = f"{label} ({folder})"
+        if label in have:
+            label += f" {sha(data)[:6]}"
+    return _import(svc, name, data, label)
+
+
+def _import(svc: Service, name: str, data: bytes, label: str = "") -> str:
+    old = {r.variant_id for r in svc.store.resumes()}
+    r = library.import_resume(svc.store, name, data, label)
+    gone = old - {x.variant_id for x in svc.store.resumes()}
+    _save_map(svc, {k: r.variant_id if v in gone else v for k, v in mapping(svc).items()})     # a newer version keeps its place
+    return r.variant_id
+
+
+def take_file(svc: Service, path: str) -> dict:
+    """A résumé chosen by hand, from anywhere on this computer."""
+    p = Path(path)
+    if p.suffix.lower() != ".docx":
+        raise UserError(f"{p.name} is not a Word .docx file. Open it in Word and save it as .docx first.")
+    try:
+        data = p.read_bytes()
+    except OSError as e:
+        raise UserError(f"{p.name} couldn't be read. Close it in Word, and check OneDrive is running: {e.strerror}.") from e
+    with svc._lock:
+        vid = next((r.variant_id for r in svc.store.resumes() if r.sha256 == sha(data)), None) or _adopt(svc, p.name, data, p.parent.name)
+    return entry(svc, vid)
 
 
 def _loose_key(name: str) -> str:
@@ -53,6 +116,8 @@ def _loose_key(name: str) -> str:
 def likely(svc: Service, name: str) -> dict | None:
     """The closest file name, offered for the person to confirm. Never used on its own."""
     files = catalogue(svc)
+    held = {c["sha256"] for c in files}
+    files += [_entry(d) for d in svc.library.docs() if d["format"] == "docx" and d["sha256"] not in held]
     groups = [[set(_loose_key(x).split()) for x in xs] for xs in ((c["file"] for c in files), rules.load(svc.store).resume_names)]
     common = {w for g in groups if len(g) > 1 for n in g for w in n if sum(w in m for m in g) > len(g) / 2} | {"resume", "cv"}       # your name is in all of them, so it says nothing
     want = set(_loose_key(name).split()) - common
@@ -62,14 +127,42 @@ def likely(svc: Service, name: str) -> dict | None:
 
 
 def set_mapping(svc: Service, name: str, variant_id: str) -> None:
-    svc.store.resume(variant_id)
+    variant_id = take(svc, variant_id)
     if name not in rules.load(svc.store).resume_names:
         raise UserError("JobAlerter has no résumé with that name.")
     _save_map(svc, mapping(svc) | {name: variant_id})
 
 
+def _entry(d: dict, was: str | None = None) -> dict:
+    return {"variant_id": d["id"], "label": d["file"], "file": d["file"], "sha256": d["sha256"], "folder": d["places"][0]["folder"], "was": was}
+
+
 def catalogue(svc: Service) -> list[dict]:
-    return [{"variant_id": r.variant_id, "label": r.internal_label, "file": r.original_name, "sha256": r.sha256} for r in svc.store.resumes()]
+    """Résumés you've added or used. One edited since in its folder is offered as it is now; `was` is the ID it had."""
+    out, places = [], {d["sha256"]: d["places"][0]["folder"] for d in svc.library.docs()}
+    for r in svc.store.resumes():
+        now = current(svc, r.variant_id)
+        out.append(_entry(svc.library.doc(now), r.variant_id) if now != r.variant_id else
+                   {"variant_id": r.variant_id, "label": r.internal_label, "file": r.original_name, "sha256": r.sha256, "folder": places.get(r.sha256, ""), "was": None})
+    return out
+
+
+def entry(svc: Service, rid: str) -> dict:
+    """One option for the résumé list, whether or not it has been used before."""
+    c = next((c for c in catalogue(svc) if rid in (c["variant_id"], c["was"])), None)
+    if c:
+        return c
+    d = svc.library.doc(rid)
+    return next((c for c in catalogue(svc) if c["sha256"] == d["sha256"]), None) or _entry(d)
+
+
+def choices(svc: Service, name: str, *ids: str | None) -> list[dict]:
+    """The catalogue, your base résumés, files with the recommended name, and any others asked for. Everything else is a search away."""
+    out = {c["sha256"]: c for c in catalogue(svc)}
+    for d in svc.library.docs():
+        if d["format"] == "docx" and (d["base"] or d["id"] in ids or name and _loose_key(d["file"]) == _loose_key(name)):
+            out.setdefault(d["sha256"], _entry(d))
+    return list(out.values())
 
 
 def add_resume(svc: Service, name: str, data_b64: str) -> dict:
@@ -77,10 +170,8 @@ def add_resume(svc: Service, name: str, data_b64: str) -> dict:
         data = base64.b64decode(data_b64, validate=True)
     except (binascii.Error, ValueError) as e:
         raise UserError("That file didn't arrive in one piece. Try again.") from e
-    old = {r.variant_id: r for r in svc.store.resumes()}
-    r = library.import_resume(svc.store, name, data)
-    gone = set(old) - {x.variant_id for x in svc.store.resumes()}
-    _save_map(svc, {k: r.variant_id if v in gone else v for k, v in mapping(svc).items()})     # a newer version keeps its place
+    with svc._lock:
+        r = svc.store.resume(_import(svc, name, data))
     return {"variant_id": r.variant_id, "label": r.internal_label, "file": r.original_name, "sha256": r.sha256}
 
 
@@ -131,14 +222,15 @@ def recommend(svc: Service, app_id: str, feed: str | None = None, alert_resume: 
     if alert_resume and alert_resume != s.resume_name:
         reason += f' The alert said "{alert_resume}".'
     vid, resumes = resolve(svc, s.resume_name), svc.store.resumes()
+    near = None if vid else likely(svc, s.resume_name)
     score = {}
     if len(p.description) >= 200 and svc.store.evidence(True):          # extra detail only. It never changes the recommendation
         a = assess.assess(p, svc.store.evidence(), resumes)
         score = {x.variant_id: "; ".join(x.reasons) for x in a.resume_ranking}
-    options = [c | {"detail": score.get(c["variant_id"], "")} for c in catalogue(svc)]
+    options = [c | {"detail": score.get(c["variant_id"], "")} for c in choices(svc, s.resume_name, vid, *[x["variant_id"] for x in [near] if x])]
     options.sort(key=lambda c: (c["variant_id"] != vid, -fuzz.token_set_ratio(norm(c["file"]), norm(s.resume_name)), c["label"].lower()))
     return {"job": job_json(svc, app_id), "resume_name": s.resume_name, "variant_id": vid, "family": s.family, "score": s.score, "priority": s.priority,
-            "reason": reason, "options": options, "rules_source": rs.source, "default_rule": s.family == rs.default.family, "likely": None if vid else likely(svc, s.resume_name)}
+            "reason": reason, "options": options, "rules_source": rs.source, "default_rule": s.family == rs.default.family, "likely": near}
 
 
 # ---- one press: the whole ad in, the job's details and a résumé out
@@ -179,12 +271,12 @@ def analyse(svc: Service, text: str, url: str | None = None, pick: int | None = 
                                         work_type=job["work_type"], company_optional=True, said=(alert["resume_name"] or "") if alert else "")
             if given:
                 correct(svc, application_id, job)
-    out = {"status": "ok", "application_id": application_id, "missing": missing, "alert": bool(alert), "recommendation": None, "error": "", "resumes": len(svc.store.resumes())}
+    out = {"status": "ok", "application_id": application_id, "missing": missing, "alert": bool(alert), "recommendation": None, "error": "", "resumes": len(catalogue(svc)) + svc.library.state()["resumes"]}
     try:
         out["recommendation"] = recommend(svc, application_id)
     except UserError as e:                                # no rules: the person can still choose
         out["error"] = str(e)
-    return out | {"job": job_json(svc, application_id), "options": out["recommendation"]["options"] if out["recommendation"] else catalogue(svc)}
+    return out | {"job": job_json(svc, application_id), "options": out["recommendation"]["options"] if out["recommendation"] else choices(svc, "")}
 
 
 def correct(svc: Service, app_id: str, job: dict) -> None:
@@ -210,7 +302,7 @@ def prepare(svc: Service, app_id: str, variant_id: str, salary: Salary | None, a
     with svc._lock:
         if svc.store.row(app_id)["outcome"] in ("confirmed", "unconfirmed"):
             raise UserError("You have already sent this application.")
-        svc.store.resume(variant_id)
+        variant_id = take(svc, variant_id)
         name = applicant_name.strip() or svc.store.profile.full_name
         if not name:
             raise UserError("Add your first and last name to your FormFriend profile. The file name uses them.")
@@ -269,4 +361,17 @@ def status(svc: Service) -> dict:
         info = {"ok": True, "source": r.source, "count": len(r.rules), "unmapped": [n for n, v in have.items() if not v], "names": have, "error": ""}
     except UserError as e:
         info = {"ok": False, "source": "", "count": 0, "unmapped": [], "names": {}, "error": str(e)}
-    return {"service": "jobfriend", "api": 1, "resumes": catalogue(svc), "rules": info, "active": svc.active}
+    return {"service": "jobfriend", "api": 1, "resumes": catalogue(svc), "library": summary(svc), "rules": info, "active": svc.active}
+
+
+# ---- the library behind it
+def summary(svc: Service) -> dict:
+    st = svc.library.state()
+    return {"resumes": st["resumes"], "folders": len(st["folders"]), "running": st["running"]}
+
+
+def compare(svc: Service, app_id: str) -> dict:
+    """The whole library against this job. Extra detail for choosing: it never changes the recommendation."""
+    out = svc.library.compare(svc.store.need(app_id, JobPosting))
+    held = {c["sha256"]: c["variant_id"] for c in catalogue(svc)}
+    return out | {"resumes": [r | {"variant_id": held.get(r["sha256"], r["id"])} for r in out["resumes"]]}

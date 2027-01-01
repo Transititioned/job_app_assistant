@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hmac
 import re
+from datetime import date
 from typing import Any, Literal
 from urllib.parse import quote, urlsplit
 
@@ -156,6 +157,16 @@ class Named(BaseModel):
 
 class Chosen(BaseModel):
     id: str = Field(max_length=100)
+
+
+class Person(App):
+    person_id: str = Field(max_length=40)
+    follow_up_on: date
+
+
+class MessageUpdate(BaseModel):
+    n: int = Field(ge=1)
+    what: Literal["replied", "closed", "again"]
 
 
 class Prepare(App):
@@ -361,6 +372,31 @@ def create_app(svc: Service, ui: bool = True) -> FastAPI:
     @app.post("/bridge/choose-folder", dependencies=[Depends(paired)])
     def bridge_choose_folder(_: Empty):
         return {"path": choose.choose("folder", svc.library.browse_root())}
+
+    # ---- who you know. Nothing here sends a message or contacts LinkedIn
+    @app.post("/bridge/people", dependencies=[Depends(paired)])
+    def bridge_people(_: Empty):
+        return svc.people.state()
+
+    @app.post("/bridge/people-load", dependencies=[Depends(paired)])
+    def bridge_people_load(r: AddResume):
+        return svc.people.load(r.name, quick.unpack(r.data_b64))
+
+    @app.post("/bridge/people-known", dependencies=[Depends(paired)])
+    def bridge_people_known(a: App):
+        return svc.people.known(a.application_id, store.need(a.application_id, JobPosting))
+
+    @app.post("/bridge/people-sent", dependencies=[Depends(paired)])
+    def bridge_people_sent(p: Person):
+        return svc.people.record(p.application_id, store.need(p.application_id, JobPosting), p.person_id, p.follow_up_on)
+
+    @app.post("/bridge/people-update", dependencies=[Depends(paired)])
+    def bridge_people_update(m: MessageUpdate):
+        return svc.people.update(m.n, m.what)
+
+    @app.post("/bridge/people-forget", dependencies=[Depends(paired)])
+    def bridge_people_forget(_: Empty):
+        return svc.people.forget()
 
     @app.post("/bridge/prepare", dependencies=[Depends(paired)])
     def bridge_prepare(r: Prepare):

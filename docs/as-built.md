@@ -68,3 +68,14 @@ JobFriend reads the folders you add in FormFriend and keeps an index of them in 
 - **Choosing a file.** A browser won't let an extension choose where its file window opens, so `choose.py` opens the computer's own.
 
 `VERSION` in `resume_index.py` must go up when reading or classifying changes. Every file is then read again.
+
+## Who you know
+
+`people.py` reads LinkedIn's own export of your connections (`Connections.csv`, or the .zip it comes in) and keeps it in `library/people.db` in your JobFriend folder. Email addresses are dropped. There's no AI, no LinkedIn sign-in and no sending.
+
+- **Employers.** The same name once "Pty Ltd" and the like are removed is a match. A shorter or longer form of the name, or its initials, is a *possible* match, shown with the name as they wrote it.
+- **Order.** Leaders in the job's area, then people who hire, then the same field. It's worked out from job titles alone.
+- **Messages** come from fixed templates, with one version for people who hire. They claim nothing about you, or how well you know each other.
+- **Follow-ups** default to five working days. Loading a newer export keeps them.
+
+The export lists only each person's current employer, so people who used to work somewhere aren't found.

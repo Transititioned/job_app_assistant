@@ -165,11 +165,15 @@ def choices(svc: Service, name: str, *ids: str | None) -> list[dict]:
     return list(out.values())
 
 
-def add_resume(svc: Service, name: str, data_b64: str) -> dict:
+def unpack(data_b64: str) -> bytes:
     try:
-        data = base64.b64decode(data_b64, validate=True)
+        return base64.b64decode(data_b64, validate=True)
     except (binascii.Error, ValueError) as e:
         raise UserError("That file didn't arrive in one piece. Try again.") from e
+
+
+def add_resume(svc: Service, name: str, data_b64: str) -> dict:
+    data = unpack(data_b64)
     with svc._lock:
         r = svc.store.resume(_import(svc, name, data))
     return {"variant_id": r.variant_id, "label": r.internal_label, "file": r.original_name, "sha256": r.sha256}
